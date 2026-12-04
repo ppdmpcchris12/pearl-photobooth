@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pearl Christmas Photobooth</title>
+<style>
+:root{--navy:#061a40;--royal:#1b4a9c;--silver:#d9e1ef;--gold:#e6c36a}
+*{box-sizing:border-box;margin:0}
+body{font-family:Georgia,'Times New Roman',serif;color:#fff;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:16px 14px calc(20px + env(safe-area-inset-bottom));background:radial-gradient(ellipse at 15% 0%,#1b4a9c 0%,#0a2a66 45%,#061a40 100%)}
+h1{font-size:clamp(28px,6vw,46px);letter-spacing:.04em;text-align:center;margin-top:8px}
+.sub{font-size:14px;color:var(--silver);text-align:center;margin:4px 0 18px}
+.screen{width:100%;max-width:880px;display:flex;flex-direction:column;align-items:center;gap:14px}
+.hidden{display:none!important}
+.designs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;width:100%}
+.card{background:rgba(255,255,255,.08);border:2px solid transparent;border-radius:10px;padding:10px;cursor:pointer;color:#fff;font:inherit;text-align:center}
+.card:hover,.card:focus-visible{border-color:var(--gold);outline:none}
+.card canvas{width:100%;height:auto;display:block;border-radius:4px;margin-bottom:8px}
+.card small{display:block;color:var(--silver);font-size:12px}
+.btn{font:inherit;font-size:17px;padding:13px 26px;border-radius:999px;border:0;background:var(--gold);color:var(--navy);font-weight:bold;cursor:pointer}
+.btn.ghost{background:transparent;color:#fff;border:2px solid var(--silver)}
+.btn:disabled{opacity:.5}
+.btn:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.cam{position:relative;width:100%;max-width:640px;max-height:62vh;background:#000;border-radius:10px;overflow:hidden;border:4px solid var(--gold)}
+.cam video{width:100%;height:100%;object-fit:cover;display:block}
+.mirror{transform:scaleX(-1)}
+#count{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:clamp(90px,28vw,200px);font-weight:bold;text-shadow:0 4px 24px rgba(0,0,0,.6)}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .4s}
+#info{font-size:18px}
+#err,#status{color:var(--gold);text-align:center;min-height:1.3em;font-size:15px}
+#result{width:auto;max-width:100%;max-height:68vh;border-radius:4px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+#printImg{display:none}
+@media print{@page{size:4in 6in;margin:0}body *{display:none!important}#printImg{display:block!important;width:4in;height:6in}}
+@media (prefers-reduced-motion:reduce){#flash{transition:none}}
+</style>
+</head>
+<body>
+<h1>Pearl Christmas Photobooth</h1>
+<p class="sub">Pick a frame, smile, and your photo goes straight to the party album.</p>
+
+<section id="pick" class="screen">
+  <div class="designs" id="designs"></div>
+</section>
+
+<section id="shoot" class="screen hidden">
+  <div class="cam" id="cam"><video id="video" autoplay playsinline muted></video><div id="count"></div><div id="flash"></div></div>
+  <div id="info"></div>
+  <div id="err"></div>
+  <div class="row">
+    <button class="btn" id="start">Start countdown</button>
+    <button class="btn ghost" id="flip">Switch camera</button>
+    <button class="btn ghost" id="back">Change frame</button>
+  </div>
+</section>
+
+<section id="done" class="screen hidden">
+  <canvas id="result"></canvas>
+  <div id="status"></div>
+  <div class="row">
+    <button class="btn" id="save">Save photo</button>
+    <button class="btn" id="print">Print</button>
+    <button class="btn ghost" id="send">Send to Drive again</button>
+    <button class="btn ghost" id="retake">Retake</button>
+    <button class="btn ghost" id="next">Next guest</button>
+  </div>
+</section>
+<img id="printImg" alt="">
+
+<script>
+/* ---------- Settings: edit these ---------- */
+const CONFIG = {
+  DRIVE_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbwluGpfpoxmvbVfyP812dm7BvFMxQr7uSdmLhjYpVOeW3YrOwfQ4WQIcBfD233_lLuQ/exec',            // paste your Apps Script Web app URL here (see README)
+  EVENT: 'Christmas Party 2026',
+  COUNTDOWN: 3                     // seconds before each shot
+};
+/* ------------------------------------------ */
+
+const W = 1200, H = 1800;          // 4 x 6 in at 300 dpi (102 x 152 mm, smaller than half of A4)
+const LAYOUTS = {
+  strip: [[100,290,1000,420],[100,740,1000,420],[100,1190,1000,420]],
+  grid:  [[100,290,490,610],[610,290,490,610],[100,930,490,610],[610,930,490,610]]
+};
+const CORP = 'POULTRY DRESSING AND MEAT PROCESSING CORPORATION';
+const DESIGNS = [
+  {id:'pearl', name:'Pearl Blue',   layout:'strip', img:true, c1:'#0a2a66', c2:'#061a40', accent:'#d9e1ef', text:'#fff', deco:'snow', head:'PEARL'},
+  {id:'red',   name:'Merry Red',    layout:'grid',  c1:'#b3122b', c2:'#6e0a1a', accent:'#f3d27a', text:'#fff', deco:'snow',  head:'Merry Christmas'},
+  {id:'green', name:'Evergreen',    layout:'strip', c1:'#14634a', c2:'#08301f', accent:'#e6c36a', text:'#fff7e0', deco:'snow',  head:'Season\u2019s Greetings'},
+  {id:'night', name:'Starry Night', layout:'grid',  c1:'#1a1446', c2:'#070620', accent:'#f3d27a', text:'#fff', deco:'stars', head:'Happy Holidays'}
+];
+
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const bgImg = new Image(); bgImg.src = 'assets/pearl-bg.jpg';
+let stream, facing = 'user', design, shots = [];
+
+function rng(s){ return () => (s = s * 16807 % 2147483647) / 2147483647; }
+function star(c,x,y,s){ c.beginPath(); for(let i=0;i<8;i++){const a=i*Math.PI/4,r=i%2?s*.25:s;c.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r);} c.closePath(); c.fill(); }
+function rr(c,x,y,w,h,r){ c.beginPath(); c.roundRect ? c.roundRect(x,y,w,h,r) : c.rect(x,y,w,h); }
+function fit(c,text,maxW,px,weight){ do { c.font = weight+' '+px+'px Georgia, serif'; px -= 2; } while(c.measureText(text).width > maxW && px > 10); }
+
+function drawBg(c,d){
+  if(d.img && bgImg.complete && bgImg.naturalWidth){
+    const ih = bgImg.naturalHeight, iw = ih * W / H;
+    c.drawImage(bgImg, ih*.1, 0, iw, ih, 0, 0, W, H);
+  } else {
+    const g = c.createLinearGradient(0,0,0,H); g.addColorStop(0,d.c1); g.addColorStop(1,d.c2);
+    c.fillStyle = g; c.fillRect(0,0,W,H);
+  }
+  const r = rng(11);
+  for(let i=0;i<70;i++){
+    const x=r()*W, y=r()*H, s=2+r()*6; c.globalAlpha=.3+r()*.5;
+    if(d.deco==='stars'){ c.fillStyle=d.accent; star(c,x,y,s*2); }
+    else { c.fillStyle='#fff'; c.beginPath(); c.arc(x,y,s,0,7); c.fill(); }
+  }
+  c.globalAlpha = 1;
+  c.strokeStyle = d.accent; c.lineWidth = 10; c.strokeRect(30,30,W-60,H-60);
+  c.lineWidth = 3; c.strokeRect(52,52,W-104,H-104);
+  c.textAlign = 'center'; c.fillStyle = d.text;
+  if(d.id==='pearl'){ fit(c,d.head,900,140,'bold'); c.fillText(d.head,W/2,175); }
+  else { fit(c,d.head,900,120,'italic bold'); c.fillText(d.head,W/2,170); }
+  c.fillStyle = d.accent; fit(c,CORP,900,30,'bold'); c.fillText(CORP,W/2,235);
+  c.fillStyle = d.text; fit(c,CONFIG.EVENT,900,56,'bold'); c.fillText(CONFIG.EVENT,W/2,1715);
+}
+function cover(c,s,x,y,w,h){
+  const k = Math.max(w/s.width, h/s.height), dw = s.width*k, dh = s.height*k;
+  c.drawImage(s, x+(w-dw)/2, y+(h-dh)/2, dw, dh);
+}
+function render(d, list, canvas){
+  canvas = canvas || document.createElement('canvas'); canvas.width = W; canvas.height = H;
+  const c = canvas.getContext('2d'); drawBg(c,d);
+  LAYOUTS[d.layout].forEach(([x,y,w,h],i) => {
+    c.save(); c.shadowColor='rgba(0,0,0,.45)'; c.shadowBlur=22; c.fillStyle='#fff'; rr(c,x-12,y-12,w+24,h+24,16); c.fill(); c.restore();
+    c.save(); rr(c,x,y,w,h,6); c.clip();
+    if(list[i]) cover(c,list[i],x,y,w,h); else { c.fillStyle='#c9d4ea'; c.fillRect(x,y,w,h); }
+    c.restore();
+  });
+  return canvas;
+}
+
+/* ---------- Frame picker ---------- */
+function buildPicker(){
+  $('designs').innerHTML = '';
+  DESIGNS.forEach(d => {
+    const b = document.createElement('button'); b.className = 'card';
+    const t = document.createElement('canvas'); t.width = 300; t.height = 450;
+    t.getContext('2d').drawImage(render(d,[]),0,0,300,450);
+    b.append(t, d.name);
+    const n = LAYOUTS[d.layout].length, s = document.createElement('small'); s.textContent = n + ' photos'; b.append(s);
+    b.onclick = () => choose(d); $('designs').append(b);
+  });
+}
+bgImg.onload = buildPicker; buildPicker();
+
+/* ---------- Camera ---------- */
+async function startCam(){
+  $('err').textContent = '';
+  if(stream) stream.getTracks().forEach(t => t.stop());
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1920},height:{ideal:1080}},audio:false});
+    $('video').srcObject = stream; $('video').classList.toggle('mirror', facing==='user');
+  } catch(e){ $('err').textContent = 'Camera is blocked. Allow camera access in your browser settings, then reload.'; }
+}
+function show(id){ ['pick','shoot','done'].forEach(s => $(s).classList.toggle('hidden', s!==id)); }
+function choose(d){
+  design = d; const [,, w, h] = LAYOUTS[d.layout][0];
+  $('cam').style.aspectRatio = w+' / '+h;
+  $('info').textContent = 'Frame: ' + d.name + ' \u2013 ' + LAYOUTS[d.layout].length + ' photos';
+  $('start').disabled = false; show('shoot'); startCam();
+}
+function grab(){
+  const v = $('video'), c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+  const x = c.getContext('2d'); if(facing==='user'){ x.translate(c.width,0); x.scale(-1,1); }
+  x.drawImage(v,0,0); return c;
+}
+async function run(){
+  if(!$('video').videoWidth){ $('err').textContent = 'Camera not ready yet.'; return; }
+  shots = []; $('start').disabled = true;
+  const n = LAYOUTS[design.layout].length;
+  for(let i=0;i<n;i++){
+    $('info').textContent = 'Photo ' + (i+1) + ' of ' + n;
+    for(let t=CONFIG.COUNTDOWN;t>0;t--){ $('count').textContent = t; await sleep(1000); }
+    $('count').textContent = ''; $('flash').style.opacity = 1; shots.push(grab());
+    await sleep(120); $('flash').style.opacity = 0; await sleep(700);
+  }
+  finish();
+}
+function finish(){
+  if(stream) stream.getTracks().forEach(t => t.stop());
+  render(design, shots, $('result')); show('done'); send();
+}
+
+/* ---------- Save, print, Drive ---------- */
+async function send(){
+  const st = $('status');
+  if(!CONFIG.DRIVE_SCRIPT_URL){ st.textContent = 'Drive upload is not set up yet. Save the photo to this device.'; return; }
+  st.textContent = 'Sending to Google Drive\u2026';
+  const data = $('result').toDataURL('image/jpeg',.92).split(',')[1];
+  const name = 'pearl-xmas-' + new Date().toISOString().replace(/[:.]/g,'-') + '.jpg';
+  try {
+    await fetch(CONFIG.DRIVE_SCRIPT_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify({name,data})});
+    st.textContent = 'Sent to Google Drive \u2713';
+  } catch(e){ st.textContent = 'Could not send. Check the internet connection, then tap Send to Drive again.'; }
+}
+$('save').onclick = () => $('result').toBlob(b => {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'pearl-christmas-photo.jpg'; a.click();
+}, 'image/jpeg', .92);
+$('print').onclick = () => { $('printImg').src = $('result').toDataURL('image/jpeg',.95); setTimeout(() => window.print(), 150); };
+$('send').onclick = send;
+$('retake').onclick = () => choose(design);
+$('next').onclick = () => { shots = []; show('pick'); };
+$('start').onclick = run;
+$('flip').onclick = () => { facing = facing==='user' ? 'environment' : 'user'; startCam(); };
+$('back').onclick = () => { if(stream) stream.getTracks().forEach(t => t.stop()); show('pick'); };
+</script>
+</body>
+</html>
